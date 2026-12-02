@@ -3,271 +3,521 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Comparador musical</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Comparador musical PRO</title>
 <style>
-body{font-family:Arial,sans-serif;background:#121212;color:white;margin:0;padding:24px}
-main{max-width:650px;margin:auto}
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:#121212;color:#fff;margin:0;padding:18px}
+main{max-width:850px;margin:auto}
 h1{color:#1ed760}
-.card{background:#222;border-radius:14px;padding:18px;margin:16px 0}
-button{background:#1ed760;color:#111;border:0;padding:13px 18px;border-radius:30px;font-weight:bold;margin:6px 0;cursor:pointer}
-button:disabled{opacity:.5}
+h2,h3{margin-top:8px}
+.card{background:#222;border-radius:14px;padding:17px;margin:14px 0}
+button{background:#1ed760;color:#111;border:0;padding:12px 16px;border-radius:25px;font-weight:bold;margin:5px 3px;cursor:pointer}
 .secondary{background:#444;color:white}
+button:disabled{opacity:.4}
+small,.muted{color:#aaa}
+.statgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stat{background:#303030;padding:13px;border-radius:10px}
+.number{font-size:27px;font-weight:bold;color:#1ed760}
+.row{padding:12px 0;border-bottom:1px solid #444}
+.tag{font-size:11px;padding:4px 7px;border-radius:8px;background:#444;display:inline-block;margin-bottom:5px}
+.good{color:#1ed760}.warn{color:#ffd166}.bad{color:#ff7777}
 #status{white-space:pre-wrap;line-height:1.5}
-.missing{padding:10px;border-bottom:1px solid #444}
-small{color:#aaa}
+input{max-width:100%}
 </style>
 </head>
 <body>
 <main>
-<h1>♫ Comparador musical</h1>
-<p>Compara tus canciones favoritas de dos cuentas de Spotify.</p>
+<h1>♫ Comparador musical PRO</h1>
+<p class="muted">Comparación avanzada de canciones guardadas en Spotify.</p>
 
 <div class="card">
-<h3>1. Cuenta antigua</h3>
+<h3>1. Conectar cuentas</h3>
+<p class="muted">Conecta cada cuenta por separado. Puedes volver a descargar sus datos cuando quieras.</p>
 <button onclick="connect('old')">Conectar cuenta antigua</button>
-<p id="oldStatus">Todavía no conectada.</p>
-</div>
-
-<div class="card">
-<h3>2. Cuenta nueva</h3>
+<p id="oldStatus">Sin descargar</p>
 <button onclick="connect('new')">Conectar cuenta nueva</button>
-<p id="newStatus">Todavía no conectada.</p>
+<p id="newStatus">Sin descargar</p>
+<button class="secondary" onclick="backup()">Respaldar bibliotecas actuales</button>
 </div>
 
 <div class="card">
-<h3>3. Comparación</h3>
+<h3>2. Comparar bibliotecas</h3>
 <button onclick="compare()">Comparar canciones</button>
 <div id="results"></div>
 </div>
 
 <div class="card">
-<h3>Estado</h3>
+<h3>3. Descargar resultados</h3>
+<button onclick="exportCSV('missing')">Faltantes reales CSV</button>
+<button onclick="exportCSV('review')">Versiones por revisar CSV</button>
+<button onclick="exportCSV('matches')">Coincidencias CSV</button>
+<button class="secondary" onclick="backup()">Respaldo completo JSON</button>
+</div>
+
+<div class="card">
+<h3>Estado del proceso</h3>
 <div id="status">Esperando conexión...</div>
 </div>
 </main>
 
 <script>
-const CLIENT_ID = "0ad6a9582fdb47af995cc79861e0e15c";
-const REDIRECT_URI = "https://justwicho.github.io/spotify-comparator/";
-const SCOPE = "user-library-read";
+const CLIENT_ID="0ad6a9582fdb47af995cc79861e0e15c";
+const REDIRECT_URI="https://justwicho.github.io/spotify-comparator/";
+const SCOPE="user-library-read";
 
-const statusBox = document.getElementById("status");
+let comparison=null;
 
-function say(message){
-  statusBox.textContent = message;
-}
+function say(s){document.getElementById("status").textContent=s;}
 
 function base64url(bytes){
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+ return btoa(String.fromCharCode(...bytes))
+ .replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
 
-async function challenge(verifier){
-  const data = new TextEncoder().encode(verifier);
-  const digest = await crypto.subtle.digest("SHA-256",data);
-  return base64url(new Uint8Array(digest));
+async function challenge(v){
+ const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));
+ return base64url(new Uint8Array(d));
 }
 
 async function connect(role){
-  try{
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    const verifier = base64url(bytes);
-    const state = base64url(crypto.getRandomValues(new Uint8Array(16)));
-    const codeChallenge = await challenge(verifier);
+ try{
+  const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const state=base64url(crypto.getRandomValues(new Uint8Array(16)));
+  const ch=await challenge(verifier);
 
-    sessionStorage.setItem("pkce_verifier",verifier);
-    sessionStorage.setItem("oauth_state",state);
-    sessionStorage.setItem("pending_role",role);
+  sessionStorage.setItem("pkce_verifier",verifier);
+  sessionStorage.setItem("oauth_state",state);
+  sessionStorage.setItem("pending_role",role);
 
-    const params = new URLSearchParams({
-      client_id:CLIENT_ID,
-      response_type:"code",
-      redirect_uri:REDIRECT_URI,
-      scope:SCOPE,
-      code_challenge_method:"S256",
-      code_challenge:codeChallenge,
-      state:state
-    });
+  const p=new URLSearchParams({
+   client_id:CLIENT_ID,
+   response_type:"code",
+   redirect_uri:REDIRECT_URI,
+   scope:SCOPE,
+   code_challenge_method:"S256",
+   code_challenge:ch,
+   state:state,
+   show_dialog:"true"
+  });
 
-    location.href =
-      "https://accounts.spotify.com/authorize?"+params.toString();
-  }catch(error){
-    say("No se pudo iniciar la conexión: "+error.message);
-  }
+  location.href="https://accounts.spotify.com/authorize?"+p;
+ }catch(e){say("Error al iniciar conexión: "+e.message);}
 }
 
 async function api(url,token){
-  const response = await fetch(url,{
-    headers:{Authorization:"Bearer "+token}
-  });
-  if(!response.ok){
-    const detail = await response.text();
-    throw new Error("Spotify respondió "+response.status+": "+detail);
+ let response;
+ for(let attempt=0;attempt<4;attempt++){
+  response=await fetch(url,{headers:{Authorization:"Bearer "+token}});
+  if(response.status===429){
+   const seconds=Number(response.headers.get("Retry-After")||3);
+   say("Spotify está limitando las solicitudes. Esperando "+seconds+" segundos...");
+   await new Promise(r=>setTimeout(r,seconds*1000));
+   continue;
   }
+  if(response.status===401)throw new Error("La autorización expiró. Conecta de nuevo la cuenta.");
+  if(!response.ok)throw new Error("Spotify API "+response.status+": "+await response.text());
   return response.json();
+ }
+ throw new Error("Demasiadas solicitudes. Intenta nuevamente más tarde.");
 }
 
 async function handleCallback(){
-  const params = new URLSearchParams(location.search);
-  const code = params.get("code");
-  const error = params.get("error");
+ const p=new URLSearchParams(location.search);
+ const code=p.get("code");
+ if(!code){
+  if(p.get("error"))say("Spotify rechazó la autorización: "+p.get("error"));
+  return;
+ }
 
-  if(error){
-    say("Spotify canceló o rechazó el permiso: "+error);
-    history.replaceState({},document.title,REDIRECT_URI);
-    return;
+ const state=p.get("state");
+ const savedState=sessionStorage.getItem("oauth_state");
+ const verifier=sessionStorage.getItem("pkce_verifier");
+ const role=sessionStorage.getItem("pending_role");
+
+ history.replaceState({},document.title,REDIRECT_URI);
+
+ if(!verifier||!role||state!==savedState){
+  say("No se pudo validar la conexión. Vuelve a conectar la cuenta.");
+  return;
+ }
+
+ try{
+  say("Autorizando cuenta...");
+  const response=await fetch("https://accounts.spotify.com/api/token",{
+   method:"POST",
+   headers:{"Content-Type":"application/x-www-form-urlencoded"},
+   body:new URLSearchParams({
+    client_id:CLIENT_ID,
+    grant_type:"authorization_code",
+    code,
+    redirect_uri:REDIRECT_URI,
+    code_verifier:verifier
+   })
+  });
+
+  const token=await response.json();
+  if(!response.ok)throw new Error(token.error_description||token.error);
+
+  sessionStorage.removeItem("pkce_verifier");
+  sessionStorage.removeItem("oauth_state");
+  sessionStorage.removeItem("pending_role");
+
+  say("Leyendo perfil de Spotify...");
+  const profile=await api("https://api.spotify.com/v1/me",token.access_token);
+
+  const tracks=[];
+  let url="https://api.spotify.com/v1/me/tracks?limit=50";
+  let expectedTotal=null;
+
+  while(url){
+   const page=await api(url,token.access_token);
+   if(expectedTotal===null)expectedTotal=page.total;
+
+   for(const entry of page.items||[]){
+    const t=entry.track;
+    if(!t)continue;
+
+    tracks.push({
+     id:t.id||"",
+     uri:t.uri||"",
+     isrc:t.external_ids?.isrc||"",
+     name:t.name||"",
+     artists:(t.artists||[]).map(a=>a.name),
+     artistIds:(t.artists||[]).map(a=>a.id||""),
+     album:t.album?.name||"",
+     albumId:t.album?.id||"",
+     albumArtists:(t.album?.artists||[]).map(a=>a.name),
+     durationMs:t.duration_ms||0,
+     releaseDate:t.album?.release_date||"",
+     releasePrecision:t.album?.release_date_precision||"",
+     discNumber:t.disc_number||0,
+     trackNumber:t.track_number||0,
+     explicit:!!t.explicit,
+     addedAt:entry.added_at||"",
+     url:t.external_urls?.spotify||"",
+     local:!!t.is_local
+    });
+   }
+
+   url=page.next;
+   say("Descargando "+tracks.length+" de "+expectedTotal+" canciones de "+(profile.display_name||"tu cuenta")+"...");
   }
 
-  if(!code)return;
+  const data={
+   profile:profile.display_name||profile.id,
+   profileId:profile.id,
+   totalReported:expectedTotal,
+   downloaded:tracks.length,
+   tracks,
+   savedAt:new Date().toISOString()
+  };
 
-  const returnedState = params.get("state");
-  const savedState = sessionStorage.getItem("oauth_state");
-  const verifier = sessionStorage.getItem("pkce_verifier");
-  const role = sessionStorage.getItem("pending_role");
+  localStorage.setItem("spotify_compare_"+role,JSON.stringify(data));
+  document.getElementById(role+"Status").textContent=
+   data.profile+" — "+tracks.length+" canciones descargadas.";
+  say("¡Descarga terminada! "+tracks.length+" canciones de "+data.profile+".");
+  comparison=null;
+ }catch(e){say("Error: "+e.message);}
+}
 
-  history.replaceState({},document.title,REDIRECT_URI);
+function norm(s){
+ return String(s||"").normalize("NFD")
+ .replace(/[\u0300-\u036f]/g,"")
+ .toLowerCase()
+ .replace(/&/g," and ")
+ .replace(/[^a-z0-9]+/g," ")
+ .trim().replace(/\s+/g," ");
+}
 
-  if(!verifier || !role || returnedState !== savedState){
-    say("No se pudo validar la conexión. Intenta conectar la cuenta otra vez.");
-    return;
-  }
+function artistKey(t){
+ return (t.artists||[]).map(norm).sort().join("|");
+}
 
-  try{
-    say("Conectando con Spotify...");
+function durationClose(a,b){
+ return a.durationMs&&b.durationMs&&Math.abs(a.durationMs-b.durationMs)<=1200;
+}
 
-    const tokenResponse = await fetch(
-      "https://accounts.spotify.com/api/token",{
-        method:"POST",
-        headers:{"Content-Type":"application/x-www-form-urlencoded"},
-        body:new URLSearchParams({
-          client_id:CLIENT_ID,
-          grant_type:"authorization_code",
-          code:code,
-          redirect_uri:REDIRECT_URI,
-          code_verifier:verifier
-        })
-      }
-    );
+function sameTitle(a,b){return norm(a.name)===norm(b.name);}
+function sameArtists(a,b){return artistKey(a)===artistKey(b);}
+function sameAlbum(a,b){return norm(a.album)===norm(b.album);}
 
-    const tokenData = await tokenResponse.json();
-    if(!tokenResponse.ok){
-      throw new Error(tokenData.error_description || tokenData.error || "Error de autorización");
-    }
-
-    sessionStorage.removeItem("pkce_verifier");
-    sessionStorage.removeItem("oauth_state");
-    sessionStorage.removeItem("pending_role");
-
-    say("Identificando cuenta y descargando canciones favoritas...");
-
-    const profile = await api("https://api.spotify.com/v1/me",tokenData.access_token);
-    const tracks = [];
-    let url = "https://api.spotify.com/v1/me/tracks?limit=50";
-
-    while(url){
-      const page = await api(url,tokenData.access_token);
-      for(const entry of page.items || []){
-        const track = entry.track || entry.item;
-        if(track){
-          tracks.push({
-            id:track.id,
-            uri:track.uri,
-            name:track.name,
-            artists:(track.artists || []).map(a=>a.name).join(", "),
-            album:track.album?.name || ""
-          });
-        }
-      }
-      url = page.next;
-      say("Descargando "+tracks.length+" canciones de "+(profile.display_name || "tu cuenta")+"...");
-    }
-
-    const data = {
-      profile:profile.display_name || profile.id,
-      tracks:tracks,
-      savedAt:new Date().toISOString()
-    };
-
-    localStorage.setItem("spotify_compare_"+role,JSON.stringify(data));
-
-    document.getElementById(role+"Status").textContent =
-      data.profile+" — "+tracks.length+" canciones descargadas.";
-
-    say("¡Listo! Cuenta "+(role==="old"?"antigua":"nueva")+
-      " guardada en este navegador: "+tracks.length+" canciones.");
-  }catch(error){
-    say("Error: "+error.message);
-  }
+function makeKey(t){
+ return t.id||t.uri||"";
 }
 
 function compare(){
-  const oldData = JSON.parse(localStorage.getItem("spotify_compare_old") || "null");
-  const newData = JSON.parse(localStorage.getItem("spotify_compare_new") || "null");
-  const results = document.getElementById("results");
+ const oldData=JSON.parse(localStorage.getItem("spotify_compare_old")||"null");
+ const newData=JSON.parse(localStorage.getItem("spotify_compare_new")||"null");
 
-  if(!oldData || !newData){
-    results.textContent = "Primero conecta y descarga las dos cuentas.";
-    return;
+ if(!oldData||!newData){
+  say("Primero conecta y descarga las dos cuentas.");
+  return;
+ }
+
+ const old=oldData.tracks;
+ const fresh=newData.tracks;
+ const used=new Set();
+ const matches=[];
+ const unmatched=[];
+
+ function findIndex(fn){
+  return fresh.findIndex((n,i)=>!used.has(i)&&fn(n));
+ }
+
+ // Cada canción antigua se empareja con una sola canción nueva.
+ // Así se respetan las repeticiones y no se cuentan como una sola.
+
+ for(const o of old){
+  let i=-1,kind="";
+
+  i=findIndex(n=>makeKey(o)&&makeKey(o)===makeKey(n));
+  if(i>=0)kind="ID exacto";
+
+  if(i<0&&o.isrc){
+   i=findIndex(n=>n.isrc&&o.isrc.toUpperCase()===n.isrc.toUpperCase());
+   if(i>=0)kind="Mismo ISRC";
   }
 
-  const key = t => t.id || t.uri || (t.name+"|"+t.artists).toLowerCase();
-  const newIds = new Set(newData.tracks.map(key));
-  const oldIds = new Set(oldData.tracks.map(key));
+  if(i<0){
+   i=findIndex(n=>
+    sameTitle(o,n)&&sameArtists(o,n)&&sameAlbum(o,n)&&durationClose(o,n)
+   );
+   if(i>=0)kind="Metadatos idénticos, ID diferente";
+  }
 
-  const missing = oldData.tracks.filter(t=>!newIds.has(key(t)));
-  const onlyNew = newData.tracks.filter(t=>!oldIds.has(key(t)));
-  const common = oldData.tracks.length-missing.length;
-
-  results.innerHTML = `
-    <p><b>${oldData.profile}:</b> ${oldData.tracks.length} canciones</p>
-    <p><b>${newData.profile}:</b> ${newData.tracks.length} canciones</p>
-    <hr>
-    <p> <b>${common}</b> canciones coinciden</p>
-    <p> <b>${missing.length}</b> canciones de la cuenta antigua faltan en la nueva</p>
-    <p> <b>${onlyNew.length}</b> canciones están solamente en la cuenta nueva</p>
-    <h3>Canciones que faltan en la cuenta nueva</h3>
-    <div id="missingList"></div>
-    <button onclick="downloadMissing()">Exportar faltantes a CSV</button>
-  `;
-
-  const list = document.getElementById("missingList");
-  if(missing.length===0){
-    list.textContent="¡No falta ninguna canción!";
+  if(i>=0){
+   used.add(i);
+   matches.push({old:o,new:fresh[i],kind});
   }else{
-    missing.forEach(t=>{
-      const item=document.createElement("div");
-      item.className="missing";
-      item.textContent=t.name+" — "+t.artists;
-      list.appendChild(item);
-    });
+   unmatched.push(o);
+  }
+ }
+
+ const remaining=fresh.map((t,i)=>({t,i})).filter(x=>!used.has(x.i));
+ const review=[];
+ const missing=[];
+
+ for(const o of unmatched){
+  let candidates=remaining.filter(x=>sameTitle(o,x.t)&&sameArtists(o,x.t));
+  let type="";
+
+  if(candidates.length){
+   type="Mismo título y artistas: posible versión, reedición o grabación diferente";
+  }else{
+   candidates=remaining.filter(x=>sameTitle(o,x.t));
+   if(candidates.length){
+    type="Mismo título con otros artistas: posible cover o canción homónima";
+   }
   }
 
-  window.missingTracks=missing;
-  say("Comparación terminada. No se modificó ninguna cuenta.");
+  if(candidates.length){
+   review.push({old:o,candidates:candidates.map(x=>x.t),type});
+  }else{
+   missing.push(o);
+  }
+ }
+
+ const onlyNew=remaining.map(x=>x.t);
+
+ const exact=matches.filter(x=>x.kind==="ID exacto").length;
+ const isrc=matches.filter(x=>x.kind==="Mismo ISRC").length;
+ const metadata=matches.filter(x=>x.kind.startsWith("Metadatos")).length;
+
+ comparison={oldData,newData,matches,review,missing,onlyNew};
+
+ renderResults({
+  oldData,newData,exact,isrc,metadata,
+  matches,review,missing,onlyNew
+ });
+
+ say("Comparación terminada. Se emparejaron "+matches.length+
+ " registros. "+missing.length+" sin candidatos y "+review.length+" por revisar.");
 }
 
-function downloadMissing(){
-  const tracks=window.missingTracks || [];
-  const quote = value => '"'+String(value || "").replace(/"/g,'""')+'"';
-  const csv = "\uFEFFCanción,Artista,Álbum\n"+
-    tracks.map(t=>[t.name,t.artists,t.album].map(quote).join(",")).join("\n");
-  const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
-  const link=document.createElement("a");
-  link.href=URL.createObjectURL(blob);
-  link.download="canciones_faltantes.csv";
-  link.click();
-  URL.revokeObjectURL(link.href);
+function renderResults(d){
+ const el=document.getElementById("results");
+ el.innerHTML="";
+
+ const grid=document.createElement("div");
+ grid.className="statgrid";
+
+ const stats=[
+  ["Cuenta antigua",d.oldData.downloaded],
+  ["Cuenta nueva",d.newData.downloaded],
+  ["Mismo ID Spotify",d.exact],
+  ["Mismo ISRC",d.isrc],
+  ["Metadatos coincidentes",d.metadata],
+  ["Sin candidato",d.missing.length],
+  ["Por revisar",d.review.length],
+  ["Solo en cuenta nueva",d.onlyNew.length]
+ ];
+
+ stats.forEach(([label,num])=>{
+  const div=document.createElement("div");
+  div.className="stat";
+  const n=document.createElement("div");
+  n.className="number";
+  n.textContent=num;
+  const l=document.createElement("div");
+  l.className="muted";
+  l.textContent=label;
+  div.append(n,l);
+  grid.appendChild(div);
+ });
+ el.appendChild(grid);
+
+ const warning=document.createElement("p");
+ warning.className="muted";
+ warning.textContent=
+ "Las coincidencias por ISRC identifican el mismo código de grabación. Las de metadatos son probables, no una prueba definitiva. Las versiones dudosas no se consideran recuperadas automáticamente.";
+ el.appendChild(warning);
+
+ addSection(el,"Canciones sin candidato",d.missing,"bad");
+ addSection(el,"Versiones y posibles covers por revisar",d.review,"warn");
+ addSection(el,"Canciones solamente en la cuenta nueva",d.onlyNew,"good");
+ addSection(el,"Coincidencias detectadas",d.matches,"good");
+}
+
+function addSection(parent,title,items,style){
+ const details=document.createElement("details");
+ details.className="card";
+ const summary=document.createElement("summary");
+ summary.textContent=title+" ("+items.length+")";
+ summary.className=style;
+ details.appendChild(summary);
+
+ items.slice(0,250).forEach(item=>{
+  const old=item.old||item;
+  const div=document.createElement("div");
+  div.className="row";
+  const name=document.createElement("b");
+  name.textContent=old.name+" — "+(old.artists||[]).join(", ");
+  const info=document.createElement("div");
+  info.className="muted";
+  info.textContent=(old.album||"Sin álbum")+" · "+formatDuration(old.durationMs);
+  div.append(name,document.createElement("br"),info);
+
+  if(item.kind){
+   const tag=document.createElement("span");
+   tag.className="tag";
+   tag.textContent=item.kind;
+   div.appendChild(document.createElement("br"));
+   div.appendChild(tag);
+  }
+
+  if(item.type){
+   const tag=document.createElement("span");
+   tag.className="tag";
+   tag.textContent=item.type;
+   div.appendChild(document.createElement("br"));
+   div.appendChild(tag);
+
+   item.candidates.forEach(c=>{
+    const candidate=document.createElement("div");
+    candidate.className="muted";
+    candidate.textContent="Posible coincidencia: "+c.name+" — "+c.artists.join(", ")+" · "+c.album;
+    div.appendChild(candidate);
+   });
+  }
+
+  if(old.url){
+   const a=document.createElement("a");
+   a.href=old.url;
+   a.target="_blank";
+   a.rel="noopener";
+   a.textContent="Abrir en Spotify";
+   a.style.color="#1ed760";
+   div.appendChild(document.createElement("br"));
+   div.appendChild(a);
+  }
+  details.appendChild(div);
+ });
+
+ if(items.length>250){
+  const note=document.createElement("p");
+  note.textContent="Se muestran las primeras 250. Exporta el CSV para ver todas.";
+  details.appendChild(note);
+ }
+ parent.appendChild(details);
+}
+
+function formatDuration(ms){
+ if(!ms)return "Duración desconocida";
+ const sec=Math.floor(ms/1000);
+ return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");
+}
+
+function csvCell(v){
+ let s=String(v??"");
+ if(/^[=+\-@\t\r]/.test(s))s="'"+s;
+ return '"'+s.replace(/"/g,'""')+'"';
+}
+
+function downloadCSV(filename,rows){
+ const headers=["Canción","Artistas","Álbum","Duración","ISRC","Spotify ID","Fecha de lanzamiento","Enlace Spotify","Clasificación","Posibles coincidencias"];
+ const lines=[headers,...rows.map(r=>[
+  r.name,(r.artists||[]).join(", "),r.album,
+  formatDuration(r.durationMs),r.isrc,r.id,r.releaseDate,r.url,
+  r.kind||r.type||"",
+  r.candidates?.map(c=>c.name+" — "+c.artists.join(", ")+" ["+c.album+"]").join(" | ")||""
+ ])];
+ const csv="\uFEFF"+lines.map(row=>row.map(csvCell).join(",")).join("\r\n");
+ const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);
+ a.download=filename;
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
+function exportCSV(type){
+ if(!comparison){say("Primero realiza una comparación.");return;}
+ let rows=[],filename="";
+ if(type==="missing"){
+  rows=comparison.missing;
+  filename="faltantes_sin_candidato.csv";
+ }else if(type==="review"){
+  rows=comparison.review;
+  filename="versiones_por_revisar.csv";
+ }else{
+  rows=comparison.matches;
+  filename="coincidencias.csv";
+ }
+ downloadCSV(filename,rows);
+ say("Archivo exportado: "+filename);
+}
+
+function backup(){
+ const oldData=localStorage.getItem("spotify_compare_old");
+ const newData=localStorage.getItem("spotify_compare_new");
+ if(!oldData&&!newData){
+  say("No hay bibliotecas guardadas para respaldar.");
+  return;
+ }
+ const content={
+  exportDate:new Date().toISOString(),
+  oldAccount:oldData?JSON.parse(oldData):null,
+  newAccount:newData?JSON.parse(newData):null
+ };
+ const blob=new Blob([JSON.stringify(content,null,2)],{type:"application/json"});
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);
+ a.download="respaldo_bibliotecas_spotify.json";
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ say("Respaldo JSON descargado.");
 }
 
 function showSaved(){
-  for(const role of ["old","new"]){
-    const data=JSON.parse(localStorage.getItem("spotify_compare_"+role) || "null");
-    if(data){
-      document.getElementById(role+"Status").textContent =
-        data.profile+" — "+data.tracks.length+" canciones guardadas.";
-    }
+ for(const role of ["old","new"]){
+  const data=JSON.parse(localStorage.getItem("spotify_compare_"+role)||"null");
+  if(data){
+   document.getElementById(role+"Status").textContent=
+    data.profile+" — "+data.downloaded+" canciones guardadas.";
   }
+ }
 }
 
 showSaved();
