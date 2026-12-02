@@ -380,68 +380,98 @@ function renderResults(d){
  addSection(el,"Coincidencias detectadas",d.matches,"good");
 }
 
+
 function addSection(parent,title,items,style){
- const details=document.createElement("details");
- details.className="card";
- const summary=document.createElement("summary");
- summary.textContent=title+" ("+items.length+")";
- summary.className=style;
- details.appendChild(summary);
+  const details=document.createElement("details");
+  details.className="card";
 
- items.slice(0,250).forEach(item=>{
-  const old=item.old||item;
-  const div=document.createElement("div");
-  div.className="row";
-  const name=document.createElement("b");
-  name.textContent=old.name+" — "+(old.artists||[]).join(", ");
-  const info=document.createElement("div");
-  info.className="muted";
-  info.textContent=(old.album||"Sin álbum")+" · "+formatDuration(old.durationMs);
-  div.append(name,document.createElement("br"),info);
+  const summary=document.createElement("summary");
+  summary.textContent=title+" ("+items.length+")";
+  summary.className=style;
+  details.appendChild(summary);
 
-  if(item.kind){
-   const tag=document.createElement("span");
-   tag.className="tag";
-   tag.textContent=item.kind;
-   div.appendChild(document.createElement("br"));
-   div.appendChild(tag);
+  function showTrack(track,label){
+    const box=document.createElement("div");
+    box.style.margin="9px 0";
+    box.style.padding="9px";
+    box.style.background="#303030";
+    box.style.borderRadius="8px";
+
+    const heading=document.createElement("b");
+    heading.textContent=label;
+    box.appendChild(heading);
+
+    const fields=[
+      "Canción: "+(track.name||"Sin título"),
+      "Artistas: "+(track.artists||[]).join(", "),
+      "Álbum: "+(track.album||"Sin álbum"),
+      "Duración: "+formatDuration(track.durationMs),
+      "Spotify ID: "+(track.id||"No disponible"),
+      "ISRC: "+(track.isrc||"No disponible"),
+      "Fecha de lanzamiento: "+(track.releaseDate||"No disponible")
+    ];
+
+    fields.forEach(value=>{
+      const line=document.createElement("div");
+      line.className="muted";
+      line.style.fontSize="12px";
+      line.style.marginTop="4px";
+      line.textContent=value;
+      box.appendChild(line);
+    });
+
+    if(track.url){
+      const link=document.createElement("a");
+      link.href=track.url;
+      link.target="_blank";
+      link.rel="noopener";
+      link.textContent="Abrir en Spotify";
+      link.style.color="#1ed760";
+      box.appendChild(document.createElement("br"));
+      box.appendChild(link);
+    }
+
+    return box;
   }
 
-  if(item.type){
-   const tag=document.createElement("span");
-   tag.className="tag";
-   tag.textContent=item.type;
-   div.appendChild(document.createElement("br"));
-   div.appendChild(tag);
+  items.slice(0,250).forEach(item=>{
+    const old=item.old||item;
+    const div=document.createElement("div");
+    div.className="row";
 
-   item.candidates.forEach(c=>{
-    const candidate=document.createElement("div");
-    candidate.className="muted";
-    candidate.textContent="Posible coincidencia: "+c.name+" — "+c.artists.join(", ")+" · "+c.album;
-    div.appendChild(candidate);
-   });
+    div.appendChild(showTrack(old,"CUENTA ANTIGUA"));
+
+    if(item.type){
+      const tag=document.createElement("span");
+      tag.className="tag";
+      tag.textContent=item.type;
+      div.appendChild(tag);
+
+      (item.candidates||[]).forEach((candidate,index)=>{
+        div.appendChild(showTrack(candidate,"POSIBLE COINCIDENCIA "+(index+1)));
+      });
+    }
+
+    if(item.kind&&item.new){
+      const tag=document.createElement("span");
+      tag.className="tag";
+      tag.textContent=item.kind;
+      div.appendChild(tag);
+      div.appendChild(showTrack(item.new,"CUENTA NUEVA"));
+    }
+
+    details.appendChild(div);
+  });
+
+  if(items.length>250){
+    const note=document.createElement("p");
+    note.textContent="Se muestran las primeras 250. Exporta el CSV para ver todas.";
+    details.appendChild(note);
   }
 
-  if(old.url){
-   const a=document.createElement("a");
-   a.href=old.url;
-   a.target="_blank";
-   a.rel="noopener";
-   a.textContent="Abrir en Spotify";
-   a.style.color="#1ed760";
-   div.appendChild(document.createElement("br"));
-   div.appendChild(a);
-  }
-  details.appendChild(div);
- });
-
- if(items.length>250){
-  const note=document.createElement("p");
-  note.textContent="Se muestran las primeras 250. Exporta el CSV para ver todas.";
-  details.appendChild(note);
- }
- parent.appendChild(details);
+  parent.appendChild(details);
 }
+
 
 function formatDuration(ms){
  if(!ms)return "Duración desconocida";
